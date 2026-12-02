@@ -228,10 +228,12 @@ yearly plan at level 1, or upgrades and downgrades run backwards.
 
 **iap-with-version**. The first subscription (or first IAP of each type) must
 be submitted with a new app version. Select it on the version page before
-submitting. On the first submission, select **one** product only: each one
-attached is reviewed with the build, and a problem with any of them sends the
-whole version back. The rest go to review on their own after it is approved. Products stay "Missing Metadata" until a review screenshot of the
-paywall is attached.
+submitting. On the first submission, select **every product the paywall
+shows**. The sandbox also loads products that are not submitted, so the
+reviewer sees them, and a plan that is on the paywall but not in the
+submission is a 2.1(b) rejection. A product the paywall does not show can go
+to review on its own after the first approval. Products stay "Missing
+Metadata" until a review screenshot of the paywall is attached.
 
 **iap-reviewable** (2.1(b)). In-app purchases must be "complete, up-to-date,
 visible to the reviewer and functional". If one cannot be found in the app,

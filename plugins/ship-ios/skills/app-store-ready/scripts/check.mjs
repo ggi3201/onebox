@@ -556,7 +556,7 @@ const manual = [
 if (iap) manual.push(
   ['paid-apps-agreement', 'Paid Apps Agreement, tax and banking active in App Store Connect (Business). Without it products load empty.'],
   ['products-match', 'Subscription group and products exist in App Store Connect, and the product IDs match RevenueCat / the code.'],
-  ['iap-with-version', 'The first subscription or IAP is attached to the app version you submit.'],
+  ['iap-with-version', 'Every subscription or IAP the paywall shows is in the first submission, with the app version (2.1(b)).'],
   ['sandbox-purchase', 'A sandbox purchase, a restore on a fresh install, and a cancellation, tested on a device.']);
 for (const [id, msg] of manual) add(id, 'CHECK', msg);
 

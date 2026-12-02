@@ -319,6 +319,15 @@ a guide: https://onebox.lokkesveen.com/guides/ai-consent/.
 
 ## ship-ios
 
+### 0.2.4 (2026-12-02)
+
+- First submission with subscriptions: attach every product the paywall
+  shows, not only one. The sandbox loads unsubmitted products too, and App
+  Review rejects under 2.1(b) when it sees one that is not in the submission.
+- `appstore-connect`: `review-status` lists each product with its state.
+  `submit` stops while a product has never been submitted, until you pass
+  `--products-attached`.
+
 ### 0.2.3 (2026-10-15)
 
 - `store-listing`: a method to pick the search words (App Store suggestions,

@@ -158,7 +158,12 @@ shows what you get. (https://developer.apple.com/app-store/subscriptions/,
 checked 2026-10-09.)
 
 Your first subscription must be submitted for review together with a new app
-version. Select it on the version page before you submit.
+version. On the version page, select every product the paywall shows before
+you submit. The public API cannot add a subscription to a review submission
+(`reviewSubmissionItems` has no `subscription` relationship), so this step is
+on the web. `review-status` lists each product and its state, and `submit`
+stops while a product is `READY_TO_SUBMIT` or `MISSING_METADATA`, until you
+pass `--products-attached`.
 
 ## Store page text (`listing`, `listing-set`)
 

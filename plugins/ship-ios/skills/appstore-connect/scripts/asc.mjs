@@ -26,7 +26,8 @@
 //   node asc.mjs version-set <version.json> --app <bundleId|appId>  copyright, categories, content rights,
 //                                                       review details, release type, phased release; see api.md
 //   node asc.mjs attach-build --app <bundleId|appId> --build <buildId>   the build on the version page
-//   node asc.mjs submit      --app <bundleId|appId>     send the version to App Review
+//   node asc.mjs submit      --app <bundleId|appId> [--products-attached]   send the version to App Review; stops while a
+//                                                       product was never submitted, until you confirm they are in the submission
 //   node asc.mjs release     --app <bundleId|appId>     release an approved version (manual release)
 //   node asc.mjs call        <METHOD> <path> [body.json]
 //
@@ -240,6 +241,18 @@ async function infoPage(app) {
 async function openSubmissions(app) {
   const subs = await all('/v1/reviewSubmissions' + q({ 'filter[app]': app.id, 'filter[platform]': 'IOS', limit: 20 }));
   return subs.filter(s => OPEN_SUBMISSION.includes(s.attributes.state));
+}
+// Every subscription and in-app purchase of the app, with its state. A product the paywall shows must be in the
+// same review submission as the version (2.1(b)); the public API cannot add one, and cannot show which are in it.
+const NOT_SUBMITTED = ['READY_TO_SUBMIT', 'MISSING_METADATA'];
+async function productsOf(app) {
+  const out = [];
+  for (const g of await all(`/v1/apps/${app.id}/subscriptionGroups` + q({ limit: 50 })))
+    for (const s of await all(`/v1/subscriptionGroups/${g.id}/subscriptions` + q({ limit: 50 })))
+      out.push({ productId: s.attributes.productId, state: s.attributes.state, kind: 'subscription' });
+  const { r } = await tryApi('GET', `/v1/apps/${app.id}/inAppPurchasesV2` + q({ limit: 200 }));
+  for (const i of r?.data || []) out.push({ productId: i.attributes.productId, state: i.attributes.state, kind: 'in-app purchase' });
+  return out;
 }
 function editableOrStop(p) {
   if (!p.editable) throw new Error(`Version ${p.version.attributes.versionString} is ${stateOf(p.version.attributes)}, so it cannot change. `
@@ -482,8 +495,14 @@ const commands = {
       if (r?.data) row('OK', what, 'set');
       else row(err === '404' || (r && !r.data) ? 'MISSING' : 'CHECK', what, err && err !== '404' ? `could not read it (${err}); ${fix}` : fix);
     }
-    const groups = await all(`/v1/apps/${app.id}/subscriptionGroups` + q({ limit: 50 }));
-    if (groups.length) row('CHECK', 'subscriptions', 'a first subscription goes to review with this version: select it on the version page');
+    // One row per product. The API cannot show which products are in the submission, so a product that was never
+    // approved is a CHECK: the reviewer sees every product the sandbox loads, submitted or not.
+    for (const pr of await productsOf(app)) {
+      if (pr.state === 'MISSING_METADATA') row('MISSING', pr.productId, `${pr.kind} is MISSING_METADATA: add its review screenshot and its text on the web`);
+      else if (pr.state === 'READY_TO_SUBMIT') row('CHECK', pr.productId, `${pr.kind} is READY_TO_SUBMIT: if the paywall shows it, add it to this submission on the web, or App Review rejects under 2.1(b)`);
+      else if (['APPROVED', 'WAITING_FOR_REVIEW', 'IN_REVIEW'].includes(pr.state)) row('OK', pr.productId, `${pr.kind}, ${pr.state}`);
+      else row('CHECK', pr.productId, `${pr.kind} is ${pr.state}: look at it on the web`);
+    }
 
     // What the API cannot see.
     row('CHECK', 'App Privacy', 'the API cannot read or set it: answer it on the App Privacy page');
@@ -598,6 +617,13 @@ const commands = {
     if (!p.build) throw new Error(`version ${vs} has no build. Run attach-build first. Nothing sent.`);
     if (p.build.attributes && p.build.attributes.usesNonExemptEncryption == null)
       throw new Error(`the build on version ${vs} has no export compliance answer. Run compliance ${p.build.id} --no-encryption (if true) first. Nothing sent.`);
+    // The paywall shows every product the sandbox loads, submitted or not. One that is not in the submission is a
+    // 2.1(b) rejection, and the API can neither add it nor see it there. So stop until the user says they checked.
+    const loose = (await productsOf(app)).filter(pr => NOT_SUBMITTED.includes(pr.state));
+    if (loose.length && !args['products-attached'])
+      throw new Error(`these products have never been submitted: ${loose.map(pr => `${pr.productId} (${pr.state})`).join(', ')}. `
+        + 'On the web, add every product the paywall shows to the same submission as the version. '
+        + 'Then run submit again with --products-attached. Nothing sent.');
     const subs = await openSubmissions(app);
     const busy = subs.find(s => ['WAITING_FOR_REVIEW', 'IN_REVIEW', 'CANCELING', 'COMPLETING'].includes(s.attributes.state));
     if (busy) throw new Error(`a review submission is already ${busy.attributes.state} (id=${busy.id}). Wait for it, or cancel it in App Store Connect. Nothing sent.`);
