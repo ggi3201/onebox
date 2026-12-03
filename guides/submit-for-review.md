@@ -208,19 +208,22 @@ sign-in as required. An app with no accounts needs no demo account either.
 **Subscriptions.** The reviewer buys in the sandbox, with test money, in your
 production build. Make sure of three things:
 
-- **only one** in-app purchase or subscription is attached to this version,
-  the first time. On the version page, in the section for in-app purchases
-  and subscriptions, select one product, for example the yearly plan. Each
-  product needs its review screenshot of the paywall. Every product you
-  attach is reviewed with the build, and a problem with any of them sends
-  the whole version back. Submit the other products after this one is
-  approved: from then on, they go to review on their own, without a new
-  build. Until then, the paywall must work when only that one product
-  loads;
+- **every product the paywall shows** is in this submission, the first
+  time. On the version page, in the section for in-app purchases and
+  subscriptions, select each of them, for example the monthly plan and the
+  yearly plan. Each product needs its review screenshot of the paywall. Do
+  not attach only one and send the rest later: the sandbox also loads
+  products that are not submitted, so the reviewer sees the yearly plan on
+  the paywall, finds it is not in the submission, and rejects the version
+  under 2.1(b) ("the app includes references to yearly but the associated
+  In-App Purchase products have not been submitted for review"). A product
+  the paywall does not show can wait: after the first approval, a new
+  product goes to review on its own, without a new build;
 - a sandbox purchase unlocks the paid features in a production build.
   RevenueCat handles sandbox receipts for you. Your own server must accept
   them too;
-- the review notes say which plan to buy, and what it unlocks.
+- the review notes name every plan, say which one to buy, and say what it
+  unlocks.
 
 **Contact.** A first name, last name, phone number and email of a person
 Apple can reach during the review. Apple uses it when the app does not work
@@ -283,15 +286,19 @@ Run the status once more. Fix every MISSING line. Check the CHECK lines on
 the web.
 
 On the version page, add the version for review, then submit it. You can
-also add the first subscription to the same submission there. Add one
-product only (see "Subscriptions" above).
+also add the subscriptions to the same submission there: open each one under
+**Subscriptions** and click **Add for Review**. Add every product the paywall
+shows (see "Subscriptions" above).
 
 **With the skill:**
 
 ```bash
 node $A review-status --app com.example.myapp
-node $A submit --app com.example.myapp --dry-run
+node $A submit --app com.example.myapp --with-products --dry-run
 ```
+
+`--with-products` adds every subscription that was never submitted, and its
+group, to the submission. Without it, `submit` stops and names them.
 
 Without `--dry-run`, `submit` sends the version to App Review at once. It
 refuses when the version has no build, or when a submission is already in
@@ -375,6 +382,14 @@ repo: add it to `.gitignore`.
 - **Rejected under 2.1, "we were unable to find the in-app purchases".** The
   first subscription was not attached to the version, or the paywall showed
   no products in the sandbox. See step 8, Subscriptions.
+- **Rejected under 2.1(b), "the app includes references to ... but the
+  associated In-App Purchase products have not been submitted".** The
+  paywall shows a product that is not in the submission. A rejected
+  submission takes no new items, so cancel it and submit again with every
+  product: `cancel-submission`, then `submit --with-products`. Put the
+  answers to the reviewer's other questions in the review notes, because the
+  message thread stays with the cancelled submission. Send a new build if
+  the message asks for one. See step 8, Subscriptions.
 - **Rejected under 2.1, "Information Needed".** The demo account does not
   work, or the notes do not say how to reach a feature. Fix the notes, and
   reply to the message.

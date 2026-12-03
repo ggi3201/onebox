@@ -26,7 +26,11 @@
 //   node asc.mjs version-set <version.json> --app <bundleId|appId>  copyright, categories, content rights,
 //                                                       review details, release type, phased release; see api.md
 //   node asc.mjs attach-build --app <bundleId|appId> --build <buildId>   the build on the version page
-//   node asc.mjs submit      --app <bundleId|appId>     send the version to App Review
+//   node asc.mjs submit      --app <bundleId|appId> [--with-products | --without-products] [--draft]
+//                                                       send the version to App Review. It stops while a subscription was never
+//                                                       submitted: --with-products adds each one and its group to the submission
+//                                                       --draft fills the submission and stops before sending it
+//   node asc.mjs cancel-submission --app <bundleId|appId>   withdraw the draft or the rejected submission
 //   node asc.mjs release     --app <bundleId|appId>     release an approved version (manual release)
 //   node asc.mjs call        <METHOD> <path> [body.json]
 //
@@ -110,7 +114,7 @@ for (let i = 1; i < argv.length; i++) {
   else pos.push(x);
 }
 // A mistyped flag (--dryrun) must not run the real command.
-const KNOWN = ['app', 'build', 'email', 'equalize', 'first', 'group', 'json', 'last', 'limit', 'locale', 'minutes', 'dry-run', 'no-encryption'];
+const KNOWN = ['app', 'build', 'email', 'equalize', 'first', 'group', 'json', 'last', 'limit', 'locale', 'minutes', 'dry-run', 'no-encryption', 'with-products', 'without-products', 'draft'];
 const unknownFlag = Object.keys(args).find(k => !KNOWN.includes(k));
 if (unknownFlag) { console.error(`unknown flag --${unknownFlag}. Nothing sent.`); process.exit(2); }
 const DRY = !!args['dry-run'], JSON_OUT = !!args.json;
@@ -241,6 +245,34 @@ async function openSubmissions(app) {
   const subs = await all('/v1/reviewSubmissions' + q({ 'filter[app]': app.id, 'filter[platform]': 'IOS', limit: 20 }));
   return subs.filter(s => OPEN_SUBMISSION.includes(s.attributes.state));
 }
+// Every subscription and in-app purchase of the app, with its state. A product the paywall shows must be in the
+// same review submission as the version (2.1(b)). A submission holds a subscription as its subscriptionVersion,
+// together with the subscriptionGroupVersion of its group. In-app purchases are listed, but only subscriptions
+// are added here.
+const NOT_SUBMITTED = ['READY_TO_SUBMIT', 'MISSING_METADATA'];
+const newest = vs => [...vs].sort((x, y) => (y.attributes?.version || 0) - (x.attributes?.version || 0))[0]?.id;
+async function productsOf(app) {
+  const out = [];
+  for (const g of await all(`/v1/apps/${app.id}/subscriptionGroups` + q({ limit: 50 }))) {
+    const gv = (await tryApi('GET', `/v1/subscriptionGroups/${g.id}/versions`)).r?.data || [];
+    for (const s of await all(`/v1/subscriptionGroups/${g.id}/subscriptions` + q({ limit: 50 }))) {
+      const sv = (await tryApi('GET', `/v1/subscriptions/${s.id}/versions`)).r?.data || [];
+      out.push({ productId: s.attributes.productId, state: s.attributes.state, kind: 'subscription',
+        versionIds: sv.map(v => v.id), versionId: newest(sv), groupVersionIds: gv.map(v => v.id), groupVersionId: newest(gv) });
+    }
+  }
+  const { r } = await tryApi('GET', `/v1/apps/${app.id}/inAppPurchasesV2` + q({ limit: 200 }));
+  for (const i of r?.data || []) out.push({ productId: i.attributes.productId, state: i.attributes.state, kind: 'in-app purchase', versionIds: [] });
+  return out;
+}
+// The ids of everything a review submission holds: the app version, subscription versions, group versions.
+const ITEM_KINDS = ['appStoreVersion', 'subscriptionVersion', 'subscriptionGroupVersion'];
+async function heldBy(sub) {
+  const items = (await api('GET', `/v1/reviewSubmissions/${sub.id}/items` + q({ include: ITEM_KINDS.join(','), limit: 200 }))).data;
+  return new Set(items.flatMap(i => ITEM_KINDS.map(k => i.relationships?.[k]?.data?.id).filter(Boolean)));
+}
+const addItem = (sub, kind, type, id) => write('POST', '/v1/reviewSubmissionItems', { data: { type: 'reviewSubmissionItems', relationships: {
+  reviewSubmission: { data: { type: 'reviewSubmissions', id: sub.id } }, [kind]: { data: { type, id } } } } });
 function editableOrStop(p) {
   if (!p.editable) throw new Error(`Version ${p.version.attributes.versionString} is ${stateOf(p.version.attributes)}, so it cannot change. `
     + 'Make a new version in App Store Connect first. Nothing sent.');
@@ -482,8 +514,19 @@ const commands = {
       if (r?.data) row('OK', what, 'set');
       else row(err === '404' || (r && !r.data) ? 'MISSING' : 'CHECK', what, err && err !== '404' ? `could not read it (${err}); ${fix}` : fix);
     }
-    const groups = await all(`/v1/apps/${app.id}/subscriptionGroups` + q({ limit: 50 }));
-    if (groups.length) row('CHECK', 'subscriptions', 'a first subscription goes to review with this version: select it on the version page');
+    // One row per product. The reviewer sees every product the sandbox loads, submitted or not, so a product that
+    // was never approved and is not in the open submission is the 2.1(b) rejection waiting to happen.
+    const held = new Set();
+    for (const os of await openSubmissions(app)) for (const id of await heldBy(os)) held.add(id);
+    for (const pr of await productsOf(app)) {
+      const inside = pr.versionIds.some(id => held.has(id));
+      if (pr.state === 'MISSING_METADATA') row('MISSING', pr.productId, `${pr.kind} is MISSING_METADATA: add its review screenshot and its text on the web`);
+      else if (inside) row('OK', pr.productId, `${pr.kind}, in the review submission`);
+      else if (pr.state === 'READY_TO_SUBMIT') row('CHECK', pr.productId, `${pr.kind} was never submitted and is not in a review submission: if the paywall shows it, App Review rejects under 2.1(b). `
+        + (pr.kind === 'subscription' ? 'submit --with-products adds it' : 'add it on the web'));
+      else if (['APPROVED', 'WAITING_FOR_REVIEW', 'IN_REVIEW'].includes(pr.state)) row('OK', pr.productId, `${pr.kind}, ${pr.state}`);
+      else row('CHECK', pr.productId, `${pr.kind} is ${pr.state}: look at it on the web`);
+    }
 
     // What the API cannot see.
     row('CHECK', 'App Privacy', 'the API cannot read or set it: answer it on the App Privacy page');
@@ -603,15 +646,47 @@ const commands = {
     if (busy) throw new Error(`a review submission is already ${busy.attributes.state} (id=${busy.id}). Wait for it, or cancel it in App Store Connect. Nothing sent.`);
     // Reuse a draft (READY_FOR_REVIEW) or a rejected one (UNRESOLVED_ISSUES). Otherwise make one.
     let sub = subs.find(s => ['READY_FOR_REVIEW', 'UNRESOLVED_ISSUES'].includes(s.attributes.state));
+    const held = sub ? await heldBy(sub) : new Set();
+    // The paywall shows every product the sandbox loads, submitted or not. One that is not in the submission is a
+    // 2.1(b) rejection. So stop until the user chooses: add them, or go on without them.
+    const loose = (await productsOf(app)).filter(pr => NOT_SUBMITTED.includes(pr.state) && !pr.versionIds.some(id => held.has(id)));
+    const names = loose.map(pr => `${pr.productId} (${pr.state})`).join(', ');
+    if (loose.length && !args['with-products'] && !args['without-products'])
+      throw new Error(`these products were never submitted and are not in the review submission: ${names}. `
+        + 'App Review rejects under 2.1(b) when the paywall shows one of them. Run submit again with --with-products to add them, '
+        + 'or with --without-products if the app shows none of them. Nothing sent.');
+    const adding = args['with-products'] ? loose : [];
+    const cannot = adding.filter(pr => pr.kind !== 'subscription' || pr.state === 'MISSING_METADATA' || !pr.versionId || !pr.groupVersionId);
+    if (cannot.length) throw new Error(`cannot add ${cannot.map(pr => `${pr.productId} (${pr.kind}, ${pr.state})`).join(', ')} from here. `
+      + 'Finish its review screenshot and text, or add it on the web (Add for Review), then run submit again. Nothing sent.');
+    if (adding.length && sub?.attributes.state === 'UNRESOLVED_ISSUES')
+      throw new Error(`review submission ${sub.id} was rejected, and a rejected submission takes no new items. `
+        + 'Run cancel-submission, wait until review-status shows no open submission, then run submit --with-products again. Nothing sent.');
     if (sub) console.log(`using review submission ${sub.id} (${sub.attributes.state})`);
     else sub = (await write('POST', '/v1/reviewSubmissions', { data: { type: 'reviewSubmissions', attributes: { platform: 'IOS' },
       relationships: { app: { data: { type: 'apps', id: app.id } } } } })).data;
-    const items = sub.id === '(dry-run)' ? [] : (await api('GET', `/v1/reviewSubmissions/${sub.id}/items` + q({ include: 'appStoreVersion', limit: 50 }))).data;
-    if (!items.some(i => i.relationships?.appStoreVersion?.data?.id === p.version.id))
-      await write('POST', '/v1/reviewSubmissionItems', { data: { type: 'reviewSubmissionItems', relationships: {
-        reviewSubmission: { data: { type: 'reviewSubmissions', id: sub.id } }, appStoreVersion: { data: { type: 'appStoreVersions', id: p.version.id } } } } });
+    if (!held.has(p.version.id)) await addItem(sub, 'appStoreVersion', 'appStoreVersions', p.version.id);
+    // A new subscription goes to review together with its group, so the group's version goes in first.
+    for (const pr of adding) {
+      if (!held.has(pr.groupVersionId)) { await addItem(sub, 'subscriptionGroupVersion', 'subscriptionGroupVersions', pr.groupVersionId); held.add(pr.groupVersionId); }
+      await addItem(sub, 'subscriptionVersion', 'subscriptionVersions', pr.versionId);
+      console.log(`${DRY ? 'would add' : 'added'} ${pr.productId}`);
+    }
+    // --draft stops here: the submission holds everything, and nothing is sent. Look at it, then run submit again.
+    if (args.draft) return console.log(DRY ? 'dry run, nothing changed' : `Draft ${sub.id} is ready and holds the version${adding.length ? ` and ${adding.length} product(s)` : ''}. Nothing is sent to App Review. Run submit to send it.`);
     await write('PATCH', `/v1/reviewSubmissions/${sub.id}`, { data: { type: 'reviewSubmissions', id: sub.id, attributes: { submitted: true } } });
     console.log(DRY ? 'dry run, nothing changed' : `Version ${vs} is sent to App Review. Apple emails you when the state changes. Check it with review-status.`);
+  },
+
+  // Withdraw the draft or the rejected submission. A rejected one takes no new items, so adding a product means
+  // cancelling it and submitting again. The version and the products go back to a state that can change.
+  async 'cancel-submission'() {
+    const app = await appOf(args.app);
+    const sub = (await openSubmissions(app)).find(s => ['READY_FOR_REVIEW', 'UNRESOLVED_ISSUES', 'WAITING_FOR_REVIEW'].includes(s.attributes.state));
+    if (!sub) throw new Error('no review submission to cancel. Nothing sent.');
+    console.log(`review submission ${sub.id} (${sub.attributes.state})`);
+    await write('PATCH', `/v1/reviewSubmissions/${sub.id}`, { data: { type: 'reviewSubmissions', id: sub.id, attributes: { canceled: true } } });
+    console.log(DRY ? 'dry run, nothing changed' : 'Cancelled. It can take a minute to leave. Check with review-status before you submit again.');
   },
 
   async release() {
