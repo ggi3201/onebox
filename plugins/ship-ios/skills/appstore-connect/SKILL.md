@@ -106,17 +106,24 @@ it with the user. This skill fills the fields the API allows.
    (`demoAccountPasswordRef`). The script never prints it.
 3. Run `review-status` again. Then submit, again dry run first:
    `node $A submit --app com.example.myapp --dry-run`.
+
+   **Subscriptions.** Every product the paywall shows must be in the same
+   submission as the version. The sandbox also loads products that are not
+   submitted, so the reviewer sees them, and rejects under 2.1(b).
+   `review-status` says for each product whether it is in the submission.
+   `submit` stops while a subscription was never submitted and is not in it.
+   Then choose: `--with-products` adds each one and its group, and
+   `--without-products` goes on without them (only when the app shows none of
+   them). Add `--draft` to fill the submission and stop before it is sent:
+   show the user what it holds, then run `submit` again on their yes. A rejected submission takes no new items: run `cancel-submission`,
+   wait until `review-status` shows no open submission, then submit again.
 4. After approval, a manual release waits for the user:
    `node $A release --app com.example.myapp --dry-run`.
 
 The skill does not set these. The user does them on the web, with the guide:
 the **App Privacy** answers and the **EU trader status** (the API cannot set
 them), the **price** (Free is fine) and the countries, the Paid Apps
-agreement, and adding the subscriptions to the first submission (every
-product the paywall shows: App Review rejects under 2.1(b) when the paywall
-shows one that is not submitted). `review-status` lists each product and its
-state, and `submit` stops while one has never been submitted, until you pass
-`--products-attached`. `review-status` also reads the price and the countries. Never guess the App Privacy answers. Read the
+and the Paid Apps agreement. `review-status` reads the price and the countries. Never guess the App Privacy answers. Read the
 app's code and SDKs with the user, and follow the guide.
 
 Write the answers from the app, not from habit. The age rating answers, the

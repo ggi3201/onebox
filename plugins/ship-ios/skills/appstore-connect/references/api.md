@@ -158,12 +158,24 @@ shows what you get. (https://developer.apple.com/app-store/subscriptions/,
 checked 2026-10-09.)
 
 Your first subscription must be submitted for review together with a new app
-version. On the version page, select every product the paywall shows before
-you submit. The public API cannot add a subscription to a review submission
-(`reviewSubmissionItems` has no `subscription` relationship), so this step is
-on the web. `review-status` lists each product and its state, and `submit`
-stops while a product is `READY_TO_SUBMIT` or `MISSING_METADATA`, until you
-pass `--products-attached`.
+version and with its subscription group. Every product the paywall shows must
+be in that same submission.
+
+A review submission does not hold the subscription itself. It holds its
+version: `GET /v1/subscriptions/<id>/versions` gives the `subscriptionVersions`
+id, and `GET /v1/subscriptionGroups/<id>/versions` the
+`subscriptionGroupVersions` id. `POST /v1/reviewSubmissionItems` takes them as
+the relationships `subscriptionVersion` and `subscriptionGroupVersion` (a
+relationship named `subscription` answers 409). The items of a submission show
+them with `include=subscriptionVersion,subscriptionGroupVersion`.
+
+`submit --with-products` does this: the app version, then each group version,
+then each subscription version. With `--draft` it stops there, before
+`submitted: true`. A submission in `UNRESOLVED_ISSUES` (rejected)
+answers 409 "reviewSubmission state does not allow adding more items", so
+`cancel-submission` first (`PATCH /v1/reviewSubmissions/<id>` with
+`canceled: true`). In-app purchases that are not subscriptions are listed by
+`review-status`, but added on the web (Add for Review).
 
 ## Store page text (`listing`, `listing-set`)
 

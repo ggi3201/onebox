@@ -286,15 +286,19 @@ Run the status once more. Fix every MISSING line. Check the CHECK lines on
 the web.
 
 On the version page, add the version for review, then submit it. You can
-also add the subscriptions to the same submission there. Add every product
-the paywall shows (see "Subscriptions" above).
+also add the subscriptions to the same submission there: open each one under
+**Subscriptions** and click **Add for Review**. Add every product the paywall
+shows (see "Subscriptions" above).
 
 **With the skill:**
 
 ```bash
 node $A review-status --app com.example.myapp
-node $A submit --app com.example.myapp --dry-run
+node $A submit --app com.example.myapp --with-products --dry-run
 ```
+
+`--with-products` adds every subscription that was never submitted, and its
+group, to the submission. Without it, `submit` stops and names them.
 
 Without `--dry-run`, `submit` sends the version to App Review at once. It
 refuses when the version has no build, or when a submission is already in
@@ -380,8 +384,11 @@ repo: add it to `.gitignore`.
   no products in the sandbox. See step 8, Subscriptions.
 - **Rejected under 2.1(b), "the app includes references to ... but the
   associated In-App Purchase products have not been submitted".** The
-  paywall shows a product that is not in the submission. Add it to the same
-  submission on the web, update the review notes, and send a new build if
+  paywall shows a product that is not in the submission. A rejected
+  submission takes no new items, so cancel it and submit again with every
+  product: `cancel-submission`, then `submit --with-products`. Put the
+  answers to the reviewer's other questions in the review notes, because the
+  message thread stays with the cancelled submission. Send a new build if
   the message asks for one. See step 8, Subscriptions.
 - **Rejected under 2.1, "Information Needed".** The demo account does not
   work, or the notes do not say how to reach a feature. Fix the notes, and

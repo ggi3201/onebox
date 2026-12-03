@@ -324,9 +324,12 @@ a guide: https://onebox.lokkesveen.com/guides/ai-consent/.
 - First submission with subscriptions: attach every product the paywall
   shows, not only one. The sandbox loads unsubmitted products too, and App
   Review rejects under 2.1(b) when it sees one that is not in the submission.
-- `appstore-connect`: `review-status` lists each product with its state.
-  `submit` stops while a product has never been submitted, until you pass
-  `--products-attached`.
+- `appstore-connect`: `review-status` says for each product whether it is in
+  the review submission. `submit` stops while a subscription was never
+  submitted: `--with-products` adds each one and its group, and
+  `--without-products` goes on without them, and `--draft` fills the
+  submission without sending it. New: `cancel-submission`, for a rejected
+  submission, which takes no new items.
 
 ### 0.2.3 (2026-10-15)
 
